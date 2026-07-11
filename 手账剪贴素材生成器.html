@@ -1,0 +1,943 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>手账剪贴素材生成器 · Dreamcore</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<style>
+:root {
+    --lavender: #c5b9d6; --pink: #f0cdcd; --blue: #b8d4e3; --cream: #faf7f4;
+    --text: #4a4458; --text-light: #8a8498;
+    --shadow: 0 4px 24px rgba(149,137,173,0.12);
+    --shadow-sm: 0 2px 8px rgba(149,137,173,0.08);
+    --radius: 14px; --radius-sm: 10px;
+    --transition: 0.25s cubic-bezier(0.4,0,0.2,1);
+    --tap-min: 44px;
+    --safe-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+* { margin:0; padding:0; box-sizing:border-box; }
+
+html {
+    overscroll-behavior: contain;
+    -webkit-tap-highlight-color: transparent;
+    -webkit-user-select: none; user-select: none;
+}
+
+body {
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+    background: linear-gradient(160deg, #f5f0fa 0%, #faf5f5 30%, #f2f6f9 60%, #faf7f4 100%);
+    min-height: 100vh; min-height: 100dvh;
+    color: var(--text);
+    -webkit-font-smoothing: antialiased;
+    overflow-x: hidden;
+    padding-bottom: calc(80px + var(--safe-bottom));
+}
+
+/* ── Floating orbs (reduced on mobile) ── */
+.orbs { position:fixed; inset:0; pointer-events:none; z-index:0; overflow:hidden; }
+.orb {
+    position:absolute; border-radius:50%; opacity:0.22;
+    animation: orbFloat 28s ease-in-out infinite;
+}
+.orb:nth-child(1) {
+    width:300px; height:300px; filter:blur(60px);
+    background: radial-gradient(circle, #d4c5e8 0%, transparent 70%);
+    top:-6%; left:-4%; animation-delay:0s;
+}
+.orb:nth-child(2) {
+    width:260px; height:260px; filter:blur(60px);
+    background: radial-gradient(circle, #f0c8c8 0%, transparent 70%);
+    top:50%; right:-6%; animation-delay:-10s;
+}
+.orb:nth-child(3) {
+    width:240px; height:240px; filter:blur(50px);
+    background: radial-gradient(circle, #bcd8ea 0%, transparent 70%);
+    bottom:-8%; left:25%; animation-delay:-18s;
+}
+@keyframes orbFloat {
+    0%,100% { transform:translate(0,0) scale(1); }
+    25% { transform:translate(20px,-15px) scale(1.04); }
+    50% { transform:translate(-12px,10px) scale(0.96); }
+    75% { transform:translate(14px,8px) scale(1.03); }
+}
+
+/* ── prefers-reduced-motion ── */
+@media (prefers-reduced-motion: reduce) {
+    .orb { animation:none; }
+    *, *::before, *::after { animation-duration:0.01ms !important; transition-duration:0.01ms !important; }
+}
+
+/* ── Layout ── */
+.app {
+    position:relative; z-index:1;
+    max-width:880px; margin:0 auto; padding:28px 16px 16px;
+}
+
+/* ── Header ── */
+.header { text-align:center; margin-bottom:28px; }
+.header h1 {
+    font-size:clamp(1.3rem, 4vw, 1.9rem); font-weight:700; letter-spacing:0.04em;
+    background: linear-gradient(135deg, #9b8cba 0%, #c49ba0 50%, #8aadc4 100%);
+    -webkit-background-clip:text; -webkit-text-fill-color:transparent; background-clip:text;
+    margin-bottom:4px;
+}
+.header .subtitle { font-size:0.82rem; color:var(--text-light); letter-spacing:0.05em; }
+
+/* ── Card ── */
+.card {
+    background:rgba(255,255,255,0.62);
+    backdrop-filter:blur(18px); -webkit-backdrop-filter:blur(18px);
+    border:1px solid rgba(255,255,255,0.75);
+    border-radius:var(--radius); padding:22px 18px; margin-bottom:16px;
+    box-shadow:var(--shadow); transition:var(--transition);
+}
+
+/* ── Upload zone ── */
+.upload-zone {
+    border:2px dashed #d5cde0; border-radius:var(--radius);
+    padding:36px 18px; text-align:center; cursor:pointer;
+    transition:var(--transition); background:rgba(255,255,255,0.35);
+}
+.upload-zone:active,
+.upload-zone.drag-over {
+    border-color:#b8a5d0; background:rgba(255,255,255,0.55);
+    box-shadow:0 0 0 8px rgba(184,165,208,0.08);
+}
+.upload-icon {
+    width:50px; height:50px; margin:0 auto 12px;
+    display:flex; align-items:center; justify-content:center;
+    background:linear-gradient(135deg, #e8ddf5 0%, #f5e0e0 100%);
+    border-radius:50%; pointer-events:none;
+}
+.upload-icon svg { width:24px; height:24px; color:#9b8cba; }
+.upload-zone .title { font-size:1rem; font-weight:600; color:var(--text); margin-bottom:4px; pointer-events:none; }
+.upload-zone .hint { font-size:0.78rem; color:var(--text-light); pointer-events:none; }
+.upload-zone input[type=file] { display:none; }
+
+/* Upload action buttons */
+.upload-actions {
+    display:flex; gap:10px; justify-content:center; margin-top:16px; flex-wrap:wrap;
+}
+.upload-btn {
+    display:inline-flex; align-items:center; gap:6px;
+    padding:12px 20px; border-radius:25px; font-size:0.88rem; font-weight:600;
+    border:none; cursor:pointer; transition:var(--transition);
+    min-height:var(--tap-min); min-width:var(--tap-min);
+    background:rgba(255,255,255,0.7); color:var(--text);
+    border:1px solid #e5dded;
+}
+.upload-btn:active { background:#f0e8f8; transform:scale(0.97); }
+.upload-btn svg { width:18px; height:18px; flex-shrink:0; }
+
+/* ── Settings ── */
+.settings-grid { display:grid; grid-template-columns:repeat(auto-fit, minmax(200px, 1fr)); gap:16px; }
+.setting-item { display:flex; flex-direction:column; gap:6px; }
+.setting-item label {
+    display:flex; justify-content:space-between; align-items:baseline;
+    font-size:0.85rem; font-weight:500; color:var(--text);
+}
+.setting-item label .val {
+    font-size:0.76rem; color:var(--text-light);
+    background:rgba(155,140,186,0.1); padding:2px 10px; border-radius:20px;
+    min-width:48px; text-align:center;
+}
+.setting-item input[type=range] {
+    -webkit-appearance:none; appearance:none; width:100%; height:6px;
+    border-radius:3px; background:linear-gradient(90deg, #ddd4eb, #c5b5dc);
+    outline:none; cursor:pointer;
+}
+.setting-item input[type=range]::-webkit-slider-thumb {
+    -webkit-appearance:none; width:24px; height:24px;
+    border-radius:50%; background:#fff;
+    border:2px solid #b8a5d0; cursor:pointer;
+    box-shadow:0 2px 8px rgba(155,140,186,0.2);
+}
+
+/* ── Preview grid ── */
+.info-bar {
+    display:flex; align-items:center; justify-content:space-between;
+    flex-wrap:wrap; gap:10px; font-size:0.84rem; color:var(--text-light);
+    padding-bottom:4px;
+}
+.info-bar .count { font-weight:600; color:var(--text); }
+.info-bar .actions-row { display:flex; gap:8px; flex-wrap:wrap; }
+
+.preview-grid {
+    display:grid;
+    grid-template-columns:repeat(3, 1fr);
+    gap:10px; min-height:60px;
+}
+.preview-grid:empty::after {
+    content:'上传的图片将在此预览 ✦'; display:block; grid-column:1 / -1;
+    text-align:center; padding:40px 0; color:#c5bcd5; font-size:0.88rem;
+}
+.preview-item {
+    position:relative; border-radius:var(--radius-sm);
+    overflow:hidden; aspect-ratio:1;
+    background:rgba(255,255,255,0.45);
+    box-shadow:var(--shadow-sm);
+    cursor:pointer; transition:var(--transition);
+    -webkit-touch-callout:none;
+}
+.preview-item:active { transform:scale(0.97); }
+.preview-item img {
+    width:100%; height:100%; object-fit:cover; display:block;
+    pointer-events:none;
+}
+
+/* Selection state */
+.preview-item.selected {
+    outline:3px solid #b8a5d0; outline-offset:-3px;
+    box-shadow:0 0 0 6px rgba(184,165,208,0.25);
+}
+.preview-item.selected::after {
+    content:'✓'; position:absolute; top:8px; right:8px;
+    width:24px; height:24px; border-radius:50%;
+    background:#b8a5d0; color:#fff; font-size:0.75rem; font-weight:700;
+    display:flex; align-items:center; justify-content:center;
+    z-index:2; pointer-events:none;
+}
+
+/* Always-visible delete button (no hover dependency) */
+.preview-item .del-btn {
+    position:absolute; top:6px; left:6px; z-index:2;
+    width:28px; height:28px; border-radius:50%;
+    border:none; background:rgba(255,255,255,0.82);
+    color:#c48080; cursor:pointer; font-size:1rem;
+    display:flex; align-items:center; justify-content:center;
+    transition:var(--transition); line-height:1;
+    min-width:var(--tap-min); min-height:var(--tap-min);
+    /* Expand tap target without changing visual size */
+    --tap-expand:-8px;
+}
+.preview-item .del-btn:active {
+    background:#d48080; color:#fff; transform:scale(0.92);
+}
+/* Use a pseudo-element to expand tap area */
+.preview-item .del-btn::before {
+    content:''; position:absolute; inset:-8px;
+}
+
+/* Index badge */
+.preview-item .index-badge {
+    position:absolute; bottom:6px; right:6px;
+    min-width:22px; height:22px; border-radius:12px;
+    background:rgba(0,0,0,0.45); padding:0 7px;
+    font-size:0.65rem; font-weight:600;
+    display:flex; align-items:center; justify-content:center;
+    color:#fff; pointer-events:none; z-index:1;
+}
+
+/* ── Bottom batch action bar ── */
+.batch-bar {
+    position:fixed; bottom:0; left:0; right:0; z-index:50;
+    background:rgba(255,255,255,0.94);
+    backdrop-filter:blur(16px); -webkit-backdrop-filter:blur(16px);
+    border-top:1px solid rgba(0,0,0,0.06);
+    padding:12px 16px calc(12px + var(--safe-bottom));
+    display:flex; align-items:center; justify-content:space-between;
+    gap:10px;
+    transform:translateY(100%); transition:transform 0.3s cubic-bezier(0.4,0,0.2,1);
+    box-shadow:0 -4px 20px rgba(0,0,0,0.06);
+}
+.batch-bar.show { transform:translateY(0); }
+.batch-bar .batch-info { font-size:0.85rem; font-weight:600; color:var(--text); }
+.batch-bar .batch-btns { display:flex; gap:8px; }
+
+/* ── Long-press preview sheet ── */
+.sheet-overlay {
+    position:fixed; inset:0; z-index:80; background:rgba(0,0,0,0.4);
+    opacity:0; pointer-events:none; transition:opacity 0.25s;
+    display:flex; align-items:flex-end; justify-content:center;
+}
+.sheet-overlay.show { opacity:1; pointer-events:auto; }
+.sheet-panel {
+    background:#fff; border-radius:18px 18px 0 0;
+    width:100%; max-width:500px; max-height:70vh;
+    padding:20px; overflow-y:auto;
+    transform:translateY(100%); transition:transform 0.3s cubic-bezier(0.4,0,0.2,1);
+    box-shadow:0 -8px 40px rgba(0,0,0,0.12);
+}
+.sheet-overlay.show .sheet-panel { transform:translateY(0); }
+.sheet-panel img {
+    width:100%; max-height:300px; object-fit:contain;
+    border-radius:8px; margin-bottom:14px; background:#f5f0fa;
+}
+.sheet-panel .sheet-name { font-size:0.88rem; color:var(--text); margin-bottom:4px; word-break:break-all; }
+.sheet-panel .sheet-size { font-size:0.78rem; color:var(--text-light); margin-bottom:16px; }
+.sheet-panel .sheet-actions { display:flex; gap:10px; }
+
+/* ── Buttons ── */
+.btn {
+    display:inline-flex; align-items:center; gap:6px;
+    padding:11px 20px; border-radius:24px;
+    font-size:0.86rem; font-weight:600; cursor:pointer;
+    border:none; letter-spacing:0.03em;
+    transition:var(--transition); white-space:nowrap;
+    min-height:var(--tap-min);
+}
+.btn:active { transform:scale(0.96); }
+.btn-primary {
+    background:linear-gradient(135deg, #b8a5d0 0%, #c49ba0 100%);
+    color:#fff; box-shadow:0 4px 16px rgba(184,165,208,0.35);
+}
+.btn-primary:disabled { opacity:0.4; cursor:not-allowed; transform:none; box-shadow:none; }
+.btn-ghost {
+    background:rgba(255,255,255,0.5); color:var(--text);
+    border:1px solid #e5dded;
+}
+.btn-danger { background:transparent; color:#c48080; border:1px solid #e8d0d0; }
+.btn-danger:active { background:#fdf5f5; border-color:#d48080; }
+.btn-sm { padding:8px 16px; font-size:0.8rem; }
+
+/* Sticky bottom bar */
+.sticky-bottom {
+    position:sticky; bottom:0; z-index:10;
+    background:linear-gradient(to top, rgba(245,240,250,0.95) 0%, rgba(245,240,250,0) 100%);
+    padding:20px 0 12px; margin-top:4px;
+    display:flex; gap:10px; justify-content:center; flex-wrap:wrap;
+}
+
+/* ── Toast ── */
+.toast {
+    position:fixed; bottom:90px; left:50%; z-index:200;
+    transform:translateX(-50%) translateY(120px);
+    background:rgba(74,68,88,0.92); color:#fff; padding:12px 24px;
+    border-radius:24px; font-size:0.84rem;
+    pointer-events:none; transition:transform 0.35s cubic-bezier(0.175,0.885,0.32,1.275);
+    letter-spacing:0.03em; white-space:nowrap;
+}
+.toast.show { transform:translateX(-50%) translateY(0); }
+
+/* ── Loading mask ── */
+.loading-mask {
+    display:none; position:fixed; inset:0; z-index:100;
+    background:rgba(250,247,244,0.6);
+    backdrop-filter:blur(4px); -webkit-backdrop-filter:blur(4px);
+    justify-content:center; align-items:center;
+}
+.loading-mask.active { display:flex; }
+.loading-spinner {
+    background:rgba(255,255,255,0.88);
+    padding:28px 36px; border-radius:var(--radius);
+    box-shadow:var(--shadow); text-align:center;
+}
+.loading-spinner .spin {
+    width:36px; height:36px; margin:0 auto 12px;
+    border:3px solid #e8e0f0; border-top-color:#b8a5d0;
+    border-radius:50%; animation:spin 0.8s linear infinite;
+}
+@keyframes spin { to { transform:rotate(360deg); } }
+.loading-spinner p { font-size:0.86rem; color:var(--text); }
+
+/* ────────────────────────────────────
+   RESPONSIVE BREAKPOINTS
+   ──────────────────────────────────── */
+
+/* Tablet: 4 columns, larger cards */
+@media (min-width: 520px) {
+    .app { padding:32px 20px 20px; }
+    .card { padding:24px 22px; }
+    .preview-grid { grid-template-columns:repeat(4, 1fr); gap:12px; }
+    .settings-grid { grid-template-columns:repeat(auto-fit, minmax(200px, 1fr)); }
+}
+
+/* Small tablet / large phone landscape */
+@media (min-width: 680px) {
+    .preview-grid { grid-template-columns:repeat(5, 1fr); }
+}
+
+/* Desktop */
+@media (min-width: 768px) {
+    .app { padding:36px 24px 24px; }
+    .card { padding:26px 28px; }
+    .preview-grid { grid-template-columns:repeat(auto-fill, minmax(130px, 1fr)); gap:12px; }
+    .settings-grid { grid-template-columns:repeat(3, 1fr); gap:20px; }
+    .upload-zone { padding:44px 24px; }
+    .upload-actions { gap:14px; }
+    /* Restore hover effects on desktop */
+    .preview-item:hover { transform:translateY(-3px); box-shadow:var(--shadow); }
+    .preview-item:active { transform:scale(0.98); }
+    .preview-item .del-btn { opacity:0; }
+    .preview-item:hover .del-btn,
+    .preview-item .del-btn:active { opacity:1; }
+    .sticky-bottom { position:static; background:none; padding:8px 0 0; }
+    body { padding-bottom:24px; }
+    .batch-bar { display:none; }
+}
+
+/* Large desktop */
+@media (min-width: 1024px) {
+    .app { padding:40px 24px 60px; }
+    .card { padding:28px 30px; margin-bottom:20px; }
+}
+</style>
+</head>
+<body>
+
+<!-- Floating orbs -->
+<div class="orbs">
+    <div class="orb"></div>
+    <div class="orb"></div>
+    <div class="orb"></div>
+</div>
+
+<!-- Loading mask -->
+<div class="loading-mask" id="loadingMask">
+    <div class="loading-spinner">
+        <div class="spin"></div>
+        <p>正在生成 PDF…</p>
+    </div>
+</div>
+
+<!-- Toast -->
+<div class="toast" id="toast"></div>
+
+<!-- Batch action bar -->
+<div class="batch-bar" id="batchBar">
+    <span class="batch-info" id="batchInfo">已选 0 张</span>
+    <div class="batch-btns">
+        <button type="button" class="btn btn-danger btn-sm" id="batchDeleteBtn">删除所选</button>
+        <button type="button" class="btn btn-ghost btn-sm" id="batchCancelBtn">取消</button>
+    </div>
+</div>
+
+<!-- Long-press preview sheet -->
+<div class="sheet-overlay" id="sheetOverlay">
+    <div class="sheet-panel" id="sheetPanel">
+        <img id="sheetImg" src="" alt="">
+        <p class="sheet-name" id="sheetName"></p>
+        <p class="sheet-size" id="sheetSize"></p>
+        <div class="sheet-actions">
+            <button type="button" class="btn btn-danger btn-sm" id="sheetDeleteBtn">删除</button>
+            <button type="button" class="btn btn-ghost btn-sm" id="sheetCloseBtn">关闭</button>
+        </div>
+    </div>
+</div>
+
+<!-- Download panel (PDF generated) -->
+<div class="sheet-overlay" id="downloadOverlay">
+    <div class="sheet-panel" style="text-align:center;">
+        <div style="font-size:3rem;margin-bottom:8px;">&#x1F4CE;</div>
+        <p style="font-weight:700;font-size:1.05rem;color:var(--text);margin-bottom:4px;">PDF 已生成</p>
+        <p style="font-size:0.82rem;color:var(--text-light);margin-bottom:2px;" id="downloadFilename"></p>
+        <p style="font-size:0.78rem;color:var(--text-light);margin-bottom:18px;" id="downloadPages"></p>
+        <div class="sheet-actions" style="justify-content:center;flex-wrap:wrap;">
+            <button type="button" class="btn btn-primary" id="downloadBtn" style="font-size:1rem;padding:14px 36px;">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                下载 PDF
+            </button>
+            <button type="button" class="btn btn-ghost btn-sm" id="downloadCloseBtn">关闭</button>
+        </div>
+        <p style="font-size:0.72rem;color:#aaa;margin-top:14px;line-height:1.5;">
+            iOS：如弹出预览，点击 <b>分享</b> → <b>存储到"文件"</b><br>
+            安卓：下载自动保存到下载文件夹
+        </p>
+    </div>
+</div>
+
+<!-- Main app -->
+<div class="app">
+
+    <header class="header">
+        <h1>✧ 手账剪贴素材生成器 ✧</h1>
+        <p class="subtitle">dreamcore · 本地处理 · 隐私安全</p>
+    </header>
+
+    <!-- Upload card -->
+    <div class="card">
+        <div class="upload-zone" id="uploadZone">
+            <div class="upload-icon">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                    <rect x="3" y="3" width="18" height="18" rx="3"/>
+                    <circle cx="8.5" cy="8.5" r="1.5"/>
+                    <path d="M21 15l-5-5L5 21"/>
+                </svg>
+            </div>
+            <p class="title">点击上方按钮上传图片</p>
+            <p class="hint">支持 JPG / PNG / WebP · 批量无上限 · 纯本地处理</p>
+            <input type="file" id="fileInput" accept="image/*" multiple>
+            <input type="file" id="cameraInput" accept="image/*" capture="environment">
+        </div>
+        <div class="upload-actions">
+            <button class="upload-btn" id="cameraBtn">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
+                拍照
+            </button>
+            <button class="upload-btn" id="galleryBtn">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
+                相册
+            </button>
+        </div>
+    </div>
+
+    <!-- Settings card -->
+    <div class="card">
+        <div class="settings-grid">
+            <div class="setting-item">
+                <label>图片长边尺寸 <span class="val" id="sizeVal">2.5 cm</span></label>
+                <input type="range" id="sizeSlider" min="1" max="5" step="0.1" value="2.5">
+            </div>
+            <div class="setting-item">
+                <label>图片间距 <span class="val" id="gapVal">3.0 mm</span></label>
+                <input type="range" id="gapSlider" min="0" max="10" step="0.5" value="3">
+            </div>
+            <div class="setting-item">
+                <label>页面边距 <span class="val" id="marginVal">5.0 mm</span></label>
+                <input type="range" id="marginSlider" min="0" max="15" step="0.5" value="5">
+            </div>
+        </div>
+    </div>
+
+    <!-- Preview card -->
+    <div class="card">
+        <div class="info-bar">
+            <span>已上传 <span class="count" id="imgCount">0</span> 张</span>
+            <div class="actions-row">
+                <button class="btn btn-ghost btn-sm" id="selectAllBtn">全选</button>
+                <button class="btn btn-danger btn-sm" id="clearBtn">清空</button>
+            </div>
+        </div>
+        <div style="margin-top:10px;">
+            <div class="preview-grid" id="previewGrid"></div>
+        </div>
+    </div>
+
+    <!-- Sticky bottom generate button -->
+    <div class="sticky-bottom">
+        <button type="button" class="btn btn-primary" id="generateBtn" disabled style="font-size:0.92rem;padding:14px 32px;">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>
+            </svg>
+            生成并下载 PDF
+        </button>
+        <button class="btn btn-ghost btn-sm" id="resetBtn">重置</button>
+    </div>
+
+</div>
+
+<script>
+(function() {
+    // ── DOM refs ──
+    const $ = s => document.querySelector(s);
+    const uploadZone = $('#uploadZone');
+    const fileInput = $('#fileInput');
+    const cameraInput = $('#cameraInput');
+    const previewGrid = $('#previewGrid');
+    const imgCount = $('#imgCount');
+    const generateBtn = $('#generateBtn');
+    const clearBtn = $('#clearBtn');
+    const sizeSlider = $('#sizeSlider');
+    const gapSlider = $('#gapSlider');
+    const marginSlider = $('#marginSlider');
+    const sizeVal = $('#sizeVal');
+    const gapVal = $('#gapVal');
+    const marginVal = $('#marginVal');
+    const loadingMask = $('#loadingMask');
+    const toastEl = $('#toast');
+    const selectAllBtn = $('#selectAllBtn');
+    const resetBtn = $('#resetBtn');
+    const batchBar = $('#batchBar');
+    const batchInfo = $('#batchInfo');
+    const batchDeleteBtn = $('#batchDeleteBtn');
+    const batchCancelBtn = $('#batchCancelBtn');
+    const sheetOverlay = $('#sheetOverlay');
+    const sheetImg = $('#sheetImg');
+    const sheetName = $('#sheetName');
+    const sheetSize = $('#sheetSize');
+    const sheetDeleteBtn = $('#sheetDeleteBtn');
+    const sheetCloseBtn = $('#sheetCloseBtn');
+    const cameraBtn = $('#cameraBtn');
+    const galleryBtn = $('#galleryBtn');
+    // Download panel
+    const downloadOverlay = $('#downloadOverlay');
+    const downloadFilename = $('#downloadFilename');
+    const downloadPages = $('#downloadPages');
+    const downloadBtn = $('#downloadBtn');
+    const downloadCloseBtn = $('#downloadCloseBtn');
+
+    // ── State ──
+    let images = [];
+    let sheetImgId = null;
+    let currentDownloadUrl = null;  // blob URL for download panel
+
+    // ── Toast ──
+    let toastTimer;
+    function toast(msg) {
+        clearTimeout(toastTimer);
+        toastEl.textContent = msg;
+        toastEl.classList.add('show');
+        toastTimer = setTimeout(() => toastEl.classList.remove('show'), 1800);
+    }
+
+    // ── Loading ──
+    function showLoading() { loadingMask.classList.add('active'); }
+    function hideLoading() { loadingMask.classList.remove('active'); }
+
+    // ── Image loading ──
+    function loadImageFile(file) {
+        return new Promise((resolve, reject) => {
+            if (!file.type.startsWith('image/')) return reject(new Error(`${file.name} 不是图片`));
+            const reader = new FileReader();
+            reader.onload = () => {
+                const dataUrl = reader.result;
+                const img = new Image();
+                img.onload = () => resolve({
+                    id: Date.now() + Math.random().toString(36).slice(2,8),
+                    dataUrl, format: getFormat(dataUrl),
+                    width: img.naturalWidth, height: img.naturalHeight,
+                    name: file.name, selected: false,
+                });
+                img.onerror = () => reject(new Error(`${file.name} 无法解析`));
+                img.src = dataUrl;
+            };
+            reader.onerror = () => reject(new Error(`${file.name} 读取失败`));
+            reader.readAsDataURL(file);
+        });
+    }
+
+    function getFormat(dataUrl) {
+        const m = dataUrl.match(/^data:image\/(\w+);/);
+        if (!m) return 'PNG';
+        const f = m[1].toUpperCase();
+        if (f === 'JPEG' || f === 'JPG') return 'JPEG';
+        if (f === 'PNG') return 'PNG';
+        if (f === 'WEBP') return 'WEBP';
+        return 'PNG';
+    }
+
+    async function addFiles(files) {
+        if (!files || files.length === 0) return;
+        const validFiles = Array.from(files).filter(f => f.type.startsWith('image/'));
+        if (validFiles.length === 0) { toast('未识别到图片文件'); return; }
+        const results = await Promise.allSettled(validFiles.map(loadImageFile));
+        let added = 0, failed = 0;
+        for (const r of results) {
+            if (r.status === 'fulfilled') { images.push(r.value); added++; }
+            else { failed++; console.warn(r.reason); }
+        }
+        renderPreviews();
+        if (added > 0) toast(`已添加 ${added} 张`);
+        if (failed > 0) toast(`${failed} 张加载失败`);
+    }
+
+    // ── Preview rendering ──
+    function renderPreviews() {
+        previewGrid.innerHTML = '';
+        if (images.length === 0) {
+            imgCount.textContent = '0';
+            generateBtn.disabled = true;
+            updateBatchBar();
+            return;
+        }
+        imgCount.textContent = images.length;
+        generateBtn.disabled = false;
+
+        images.forEach((img, idx) => {
+            const item = document.createElement('div');
+            item.className = 'preview-item';
+            if (img.selected) item.classList.add('selected');
+            item.setAttribute('data-id', img.id);
+
+            const thumb = document.createElement('img');
+            thumb.src = img.dataUrl;
+            thumb.alt = img.name;
+            thumb.loading = 'lazy';
+
+            const delBtn = document.createElement('button');
+            delBtn.className = 'del-btn';
+            delBtn.innerHTML = '×';
+            delBtn.setAttribute('aria-label', '删除');
+            delBtn.addEventListener('click', e => { e.stopPropagation(); e.preventDefault(); removeImage(img.id); });
+
+            const badge = document.createElement('span');
+            badge.className = 'index-badge';
+            badge.textContent = idx + 1;
+
+            item.appendChild(thumb);
+            item.appendChild(delBtn);
+            item.appendChild(badge);
+
+            // Tap to toggle selection
+            item.addEventListener('click', e => {
+                if (e.target === delBtn) return;
+                img.selected = !img.selected;
+                renderPreviews();
+            });
+
+            // Long press → preview sheet
+            let longPressTimer;
+            item.addEventListener('pointerdown', e => {
+                if (e.target === delBtn) return;
+                longPressTimer = setTimeout(() => showSheet(img.id), 500);
+            });
+            item.addEventListener('pointerup', () => clearTimeout(longPressTimer));
+            item.addEventListener('pointerleave', () => clearTimeout(longPressTimer));
+            item.addEventListener('pointermove', () => clearTimeout(longPressTimer));
+
+            previewGrid.appendChild(item);
+        });
+
+        updateBatchBar();
+    }
+
+    function updateBatchBar() {
+        const selected = images.filter(img => img.selected);
+        if (selected.length > 0) {
+            batchBar.classList.add('show');
+            batchInfo.textContent = `已选 ${selected.length} 张`;
+        } else {
+            batchBar.classList.remove('show');
+        }
+    }
+
+    function removeImage(id) {
+        images = images.filter(img => img.id !== id);
+        renderPreviews();
+        toast('图片已删除');
+    }
+
+    function clearAll() {
+        if (images.length === 0) return;
+        if (!confirm(`确定清空全部 ${images.length} 张图片吗？`)) return;
+        images = [];
+        renderPreviews();
+        toast('已清空');
+    }
+
+    // ── Long-press preview sheet ──
+    function showSheet(id) {
+        const img = images.find(i => i.id === id);
+        if (!img) return;
+        sheetImgId = id;
+        sheetImg.src = img.dataUrl;
+        sheetName.textContent = img.name;
+        sheetSize.textContent = `${img.width} × ${img.height} px`;
+        sheetOverlay.classList.add('show');
+        // Haptic feedback if available
+        if (navigator.vibrate) navigator.vibrate(10);
+    }
+    function hideSheet() { sheetOverlay.classList.remove('show'); sheetImgId = null; }
+    sheetOverlay.addEventListener('click', e => { if (e.target === sheetOverlay) hideSheet(); });
+    sheetCloseBtn.addEventListener('click', hideSheet);
+    sheetDeleteBtn.addEventListener('click', () => {
+        if (sheetImgId) { removeImage(sheetImgId); hideSheet(); }
+    });
+
+    // ── Download panel actions ──
+    downloadBtn.addEventListener('click', () => {
+        if (!currentDownloadUrl) return;
+        const a = document.createElement('a');
+        a.href = currentDownloadUrl;
+        a.download = downloadFilename.textContent;
+        a.style.display = 'none';
+        document.body.appendChild(a);
+        a.click();
+        setTimeout(() => document.body.removeChild(a), 200);
+        toast('下载中…');
+    });
+    downloadCloseBtn.addEventListener('click', () => {
+        downloadOverlay.classList.remove('show');
+    });
+    downloadOverlay.addEventListener('click', (e) => {
+        if (e.target === downloadOverlay) downloadOverlay.classList.remove('show');
+    });
+
+    // ── Batch bar actions ──
+    batchDeleteBtn.addEventListener('click', () => {
+        const selected = images.filter(img => img.selected);
+        if (selected.length === 0) return;
+        if (!confirm(`确定删除选中的 ${selected.length} 张图片吗？`)) return;
+        images = images.filter(img => !img.selected);
+        renderPreviews();
+        toast(`已删除 ${selected.length} 张`);
+    });
+    batchCancelBtn.addEventListener('click', () => {
+        images.forEach(img => img.selected = false);
+        renderPreviews();
+    });
+
+    // ── PDF Generation ──
+    function getScaledDims(img, targetLongSideMM) {
+        const longPx = Math.max(img.width, img.height);
+        const scale = targetLongSideMM / longPx;
+        return { w: img.width * scale, h: img.height * scale };
+    }
+
+    async function generatePDF() {
+        if (images.length === 0) { toast('请先上传图片'); return; }
+        showLoading();
+        await new Promise(r => setTimeout(r, 60));
+        try {
+            const { jsPDF } = window.jspdf;
+            const doc = new jsPDF('p', 'mm', 'a4');
+            const pageW = 210, pageH = 297;
+            const margin = parseFloat(marginSlider.value);
+            const gap = parseFloat(gapSlider.value);
+            const longSide = parseFloat(sizeSlider.value) * 10;
+            const contentW = pageW - margin * 2;
+            const contentH = pageH - margin * 2;
+
+            let curX = margin, curY = margin, rowH = 0, firstOnPage = true;
+
+            for (const img of images) {
+                const { w, h } = getScaledDims(img, longSide);
+                if (!firstOnPage && curX + w > margin + contentW) { curX = margin; curY += rowH + gap; rowH = 0; }
+                if (curY + h > margin + contentH) {
+                    doc.addPage();
+                    curX = margin; curY = margin; rowH = 0; firstOnPage = true;
+                }
+                const actualW = Math.min(w, contentW);
+                const actualH = actualW * (h / w);
+                try {
+                    doc.addImage(img.dataUrl, img.format, curX, curY, actualW, actualH);
+                } catch (e) {
+                    console.warn(`Image ${img.name} failed:`, e);
+                    curX += actualW + gap; rowH = Math.max(rowH, actualH); firstOnPage = false;
+                    continue;
+                }
+                curX += actualW + gap;
+                rowH = Math.max(rowH, actualH);
+                firstOnPage = false;
+            }
+
+            const now = new Date();
+            const ts = `${now.getFullYear()}${String(now.getMonth()+1).padStart(2,'0')}${String(now.getDate()).padStart(2,'0')}_${String(now.getHours()).padStart(2,'0')}${String(now.getMinutes()).padStart(2,'0')}${String(now.getSeconds()).padStart(2,'0')}`;
+            const filename = `手账素材_${ts}.pdf`;
+            const totalPages = doc.getNumberOfPages();
+
+            // 生成 blob 并弹出下载面板（手机上可手动点击下载）
+            const blob = doc.output('blob');
+            // 清理旧 URL
+            if (currentDownloadUrl) URL.revokeObjectURL(currentDownloadUrl);
+            currentDownloadUrl = URL.createObjectURL(blob);
+
+            downloadFilename.textContent = filename;
+            downloadPages.textContent = `共 ${totalPages} 页 · ${(blob.size / 1024).toFixed(0)} KB`;
+            downloadOverlay.classList.add('show');
+
+            toast(`PDF 已生成 · ${totalPages} 页`);
+        } catch (err) {
+            console.error('PDF failed:', err);
+            toast('PDF 生成失败');
+            alert('生成 PDF 时出错：\n' + err.message + '\n\n请确认 jsPDF 库已加载（需联网）。');
+        } finally {
+            hideLoading();
+        }
+    }
+
+    // ── Event listeners ──
+
+    // Upload buttons
+    galleryBtn.addEventListener('click', () => fileInput.click());
+    cameraBtn.addEventListener('click', () => cameraInput.click());
+    uploadZone.addEventListener('click', () => fileInput.click());
+    fileInput.addEventListener('change', () => { addFiles(fileInput.files); fileInput.value = ''; });
+    cameraInput.addEventListener('change', () => { addFiles(cameraInput.files); cameraInput.value = ''; });
+
+    // Drag & drop
+    uploadZone.addEventListener('dragover', e => { e.preventDefault(); uploadZone.classList.add('drag-over'); });
+    uploadZone.addEventListener('dragleave', e => { e.preventDefault(); uploadZone.classList.remove('drag-over'); });
+    uploadZone.addEventListener('drop', e => {
+        e.preventDefault(); uploadZone.classList.remove('drag-over'); addFiles(e.dataTransfer.files);
+    });
+    document.addEventListener('dragover', e => e.preventDefault());
+    document.addEventListener('drop', e => { e.preventDefault(); if (e.dataTransfer.files.length > 0) addFiles(e.dataTransfer.files); });
+
+    // Paste
+    document.addEventListener('paste', e => {
+        const items = e.clipboardData?.items;
+        if (!items) return;
+        const imageItems = [];
+        for (const item of items) { if (item.type.startsWith('image/')) imageItems.push(item.getAsFile()); }
+        if (imageItems.length > 0) { e.preventDefault(); addFiles(imageItems); }
+    });
+
+    // Settings
+    sizeSlider.addEventListener('input', () => {
+        sizeVal.textContent = parseFloat(sizeSlider.value).toFixed(1) + ' cm';
+        saveSettings();
+    });
+    gapSlider.addEventListener('input', () => {
+        gapVal.textContent = parseFloat(gapSlider.value).toFixed(1) + ' mm';
+        saveSettings();
+    });
+    marginSlider.addEventListener('input', () => {
+        marginVal.textContent = parseFloat(marginSlider.value).toFixed(1) + ' mm';
+        saveSettings();
+    });
+
+    // Buttons
+    // Generate PDF (with debounce)
+    let generating = false;
+    generateBtn.addEventListener('click', (e) => {
+        e.preventDefault();
+        if (generating) return;
+        generating = true;
+        generatePDF().finally(() => { generating = false; });
+    });
+    clearBtn.addEventListener('click', clearAll);
+    resetBtn.addEventListener('click', () => {
+        sizeSlider.value = 2.5; sizeVal.textContent = '2.5 cm';
+        gapSlider.value = 3; gapVal.textContent = '3.0 mm';
+        marginSlider.value = 5; marginVal.textContent = '5.0 mm';
+        saveSettings();
+        toast('设置已重置');
+    });
+    selectAllBtn.addEventListener('click', () => {
+        const allSelected = images.every(img => img.selected);
+        images.forEach(img => img.selected = !allSelected);
+        renderPreviews();
+        toast(allSelected ? '已取消全选' : '已全选');
+    });
+
+    // Keyboard shortcuts (desktop)
+    document.addEventListener('keydown', e => {
+        if ((e.ctrlKey || e.metaKey) && e.key === 'a') {
+            if (document.activeElement === document.body) {
+                e.preventDefault();
+                images.forEach(img => img.selected = true);
+                renderPreviews();
+            }
+        }
+        if (e.key === 'Escape') {
+            hideSheet();
+            downloadOverlay.classList.remove('show');
+            images.forEach(img => img.selected = false);
+            renderPreviews();
+        }
+    });
+
+    // ── Init ──
+    // 从 sessionStorage 恢复设置（应对意外刷新）
+    function saveSettings() {
+        try {
+            sessionStorage.setItem('scrapbook_settings', JSON.stringify({
+                size: sizeSlider.value,
+                gap: gapSlider.value,
+                margin: marginSlider.value,
+            }));
+        } catch(e) { /* quota exceeded, ignore */ }
+    }
+    function loadSettings() {
+        try {
+            const saved = JSON.parse(sessionStorage.getItem('scrapbook_settings'));
+            if (saved) {
+                sizeSlider.value = saved.size;
+                gapSlider.value = saved.gap;
+                marginSlider.value = saved.margin;
+            }
+        } catch(e) { /* ignore */ }
+    }
+    loadSettings();
+    sizeVal.textContent = parseFloat(sizeSlider.value).toFixed(1) + ' cm';
+    gapVal.textContent = parseFloat(gapSlider.value).toFixed(1) + ' mm';
+    marginVal.textContent = parseFloat(marginSlider.value).toFixed(1) + ' mm';
+    renderPreviews();
+    console.log('✦ 手账剪贴素材生成器 v2.1 · 移动端优化已就绪');
+})();
+</script>
+</body>
+</html>
