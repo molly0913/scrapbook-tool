@@ -771,19 +771,29 @@ body {
      * 手机竖拍的 JPEG 原始数据是横的 + EXIF 旋转标记；
      * jsPDF 不会应用 EXIF，直接用原始像素绘制会导致比例压损。
      * 经过 Canvas 重绘后，像素方向与显示方向一致。
+     *
+     * 同时限制长边最大 1200px（5 cm @ 600 dpi 绰绰有余），
+     * 避免手机大照片（4000+ px）撑爆 Canvas 内存导致页面崩溃/重载。
      */
     function normalizeImageForPDF(img) {
         return new Promise((resolve, reject) => {
+            const MAX_PX = 1200;
+            let w = img.width, h = img.height;
+            const longSide = Math.max(w, h);
+            if (longSide > MAX_PX) {
+                const scale = MAX_PX / longSide;
+                w = Math.round(w * scale);
+                h = Math.round(h * scale);
+            }
             const canvas = document.createElement('canvas');
-            canvas.width = img.width;
-            canvas.height = img.height;
+            canvas.width = w;
+            canvas.height = h;
             const ctx = canvas.getContext('2d');
-            // 白底，避免透明 PNG 在 PDF 中出现黑底
             ctx.fillStyle = '#ffffff';
-            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            ctx.fillRect(0, 0, w, h);
             const image = new Image();
             image.onload = () => {
-                ctx.drawImage(image, 0, 0);
+                ctx.drawImage(image, 0, 0, w, h);
                 resolve(canvas.toDataURL('image/png'));
             };
             image.onerror = () => reject(new Error(`${img.name} 归一化失败`));
