@@ -766,6 +766,31 @@ body {
         return { w: img.width * scale, h: img.height * scale };
     }
 
+    /**
+     * 通过 Canvas 归一化图片，烘焙 EXIF 方向信息。
+     * 手机竖拍的 JPEG 原始数据是横的 + EXIF 旋转标记；
+     * jsPDF 不会应用 EXIF，直接用原始像素绘制会导致比例压损。
+     * 经过 Canvas 重绘后，像素方向与显示方向一致。
+     */
+    function normalizeImageForPDF(img) {
+        return new Promise((resolve, reject) => {
+            const canvas = document.createElement('canvas');
+            canvas.width = img.width;
+            canvas.height = img.height;
+            const ctx = canvas.getContext('2d');
+            // 白底，避免透明 PNG 在 PDF 中出现黑底
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            const image = new Image();
+            image.onload = () => {
+                ctx.drawImage(image, 0, 0);
+                resolve(canvas.toDataURL('image/png'));
+            };
+            image.onerror = () => reject(new Error(`${img.name} 归一化失败`));
+            image.src = img.dataUrl;
+        });
+    }
+
     async function generatePDF() {
         if (images.length === 0) { toast('请先上传图片'); return; }
         showLoading();
@@ -792,7 +817,9 @@ body {
                 const actualW = Math.min(w, contentW);
                 const actualH = actualW * (h / w);
                 try {
-                    doc.addImage(img.dataUrl, img.format, curX, curY, actualW, actualH);
+                    // 归一化图片：经过 Canvas 烘焙 EXIF，确保像素方向与尺寸一致
+                    const normalized = await normalizeImageForPDF(img);
+                    doc.addImage(normalized, 'PNG', curX, curY, actualW, actualH);
                 } catch (e) {
                     console.warn(`Image ${img.name} failed:`, e);
                     curX += actualW + gap; rowH = Math.max(rowH, actualH); firstOnPage = false;
