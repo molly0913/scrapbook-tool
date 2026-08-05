@@ -582,16 +582,40 @@ body {
             if (!file.type.startsWith('image/')) return reject(new Error(`${file.name} 不是图片`));
             const reader = new FileReader();
             reader.onload = () => {
-                const dataUrl = reader.result;
+                const rawUrl = reader.result;
                 const img = new Image();
-                img.onload = () => resolve({
-                    id: Date.now() + Math.random().toString(36).slice(2,8),
-                    dataUrl, format: getFormat(dataUrl),
-                    width: img.naturalWidth, height: img.naturalHeight,
-                    name: file.name, selected: false,
-                });
+                img.onload = () => {
+                    // 上传时立即缩放到合理尺寸，避免手机原图 (4000px+) 占用巨量内存
+                    var MAX_PX = 1200;
+                    var w = img.naturalWidth, h = img.naturalHeight;
+                    var longSide = Math.max(w, h);
+                    if (longSide > MAX_PX) {
+                        var scale = MAX_PX / longSide;
+                        w = Math.round(w * scale);
+                        h = Math.round(h * scale);
+                    }
+                    var canvas = document.createElement('canvas');
+                    canvas.width = w; canvas.height = h;
+                    var ctx = canvas.getContext('2d');
+                    // 照片→JPEG省内存，PNG贴纸→PNG保留透明
+                    var rawFormat = getFormat(rawUrl);
+                    var isPNG = rawFormat === 'PNG';
+                    if (isPNG) {
+                        ctx.fillStyle = '#ffffff';
+                        ctx.fillRect(0, 0, w, h);
+                    }
+                    ctx.drawImage(img, 0, 0, w, h);
+                    var dataUrl = canvas.toDataURL(isPNG ? 'image/png' : 'image/jpeg', 0.85);
+                    resolve({
+                        id: Date.now() + Math.random().toString(36).slice(2,8),
+                        dataUrl: dataUrl,
+                        format: isPNG ? 'PNG' : 'JPEG',
+                        width: w, height: h,
+                        name: file.name, selected: false,
+                    });
+                };
                 img.onerror = () => reject(new Error(`${file.name} 无法解析`));
-                img.src = dataUrl;
+                img.src = rawUrl;
             };
             reader.onerror = () => reject(new Error(`${file.name} 读取失败`));
             reader.readAsDataURL(file);
@@ -660,11 +684,12 @@ body {
             item.appendChild(delBtn);
             item.appendChild(badge);
 
-            // Tap to toggle selection
+            // Tap to toggle selection — 仅切换当前项，不做全量重绘
             item.addEventListener('click', e => {
                 if (e.target === delBtn) return;
                 img.selected = !img.selected;
-                renderPreviews();
+                item.classList.toggle('selected');
+                updateBatchBar();
             });
 
             // Long press → preview sheet
